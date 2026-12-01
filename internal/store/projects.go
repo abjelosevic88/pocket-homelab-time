@@ -14,13 +14,27 @@ func scanProject(row interface{ Scan(...any) error }) (*Project, error) {
 	return &p, nil
 }
 
-// ListProjects returns the person's projects (archived ones too when asked).
-func (s *Store) ListProjects(ctx context.Context, uid int64, archived bool) ([]Project, error) {
-	q := `SELECT ` + projectCols + ` FROM projects WHERE user_id = ?`
+// projectWhere is the WHERE clause (with its arguments) of a project list:
+// archived ones too when asked, only ids when given.
+func projectWhere(uid int64, archived bool, ids []int64) (string, []any) {
+	w, args := ` WHERE user_id = ?`, []any{uid}
 	if !archived {
-		q += ` AND archived = 0`
+		w += ` AND archived = 0`
 	}
-	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY archived, sort, name COLLATE NOCASE`, uid)
+	if ids != nil {
+		w += ` AND id IN (` + placeholders(len(ids)) + `)`
+		for _, id := range ids {
+			args = append(args, id)
+		}
+	}
+	return w, args
+}
+
+// ListProjects returns the person's projects (archived ones too when asked),
+// only those among ids when any are given.
+func (s *Store) ListProjects(ctx context.Context, uid int64, archived bool, ids ...int64) ([]Project, error) {
+	w, args := projectWhere(uid, archived, ids)
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+projectCols+` FROM projects`+w+` ORDER BY archived, sort, name COLLATE NOCASE`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -34,6 +48,12 @@ func (s *Store) ListProjects(ctx context.Context, uid int64, archived bool) ([]P
 		out = append(out, *p)
 	}
 	return out, rows.Err()
+}
+
+// ProjectIDs are the ids of the projects ListProjects lists, in id order.
+func (s *Store) ProjectIDs(ctx context.Context, uid int64, archived bool) ([]int64, error) {
+	w, args := projectWhere(uid, archived, nil)
+	return queryIDs(ctx, s.DB, `SELECT id FROM projects`+w+` ORDER BY id`, args...)
 }
 
 // GetProject returns one of the person's projects.

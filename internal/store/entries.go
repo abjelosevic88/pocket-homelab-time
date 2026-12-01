@@ -87,10 +87,11 @@ type EntryFilter struct {
 	Limit     int
 	Offset    int
 	Asc       bool
+	IDs       []int64 // only these entries (nil = any)
 }
 
-// ListEntries returns one person's entries, newest first, and how many match.
-func (s *Store) ListEntries(ctx context.Context, uid int64, f EntryFilter) ([]Entry, int, error) {
+// entryWhere is the WHERE clause (with its arguments) of a filter.
+func entryWhere(uid int64, f EntryFilter) (string, []any) {
 	where := []string{"e.user_id = ?"}
 	args := []any{uid}
 	if f.From != "" {
@@ -129,7 +130,18 @@ func (s *Store) ListEntries(ctx context.Context, uid int64, f EntryFilter) ([]En
 		like := "%" + q + "%"
 		args = append(args, like, like, like, like, like)
 	}
-	w := " WHERE " + strings.Join(where, " AND ")
+	if f.IDs != nil {
+		where = append(where, "e.id IN ("+placeholders(len(f.IDs))+")")
+		for _, id := range f.IDs {
+			args = append(args, id)
+		}
+	}
+	return " WHERE " + strings.Join(where, " AND "), args
+}
+
+// ListEntries returns one person's entries, newest first, and how many match.
+func (s *Store) ListEntries(ctx context.Context, uid int64, f EntryFilter) ([]Entry, int, error) {
+	w, args := entryWhere(uid, f)
 	var total int
 	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(1)`+entryFrom+w, args...).Scan(&total); err != nil {
 		return nil, 0, err
@@ -157,6 +169,13 @@ func (s *Store) ListEntries(ctx context.Context, uid int64, f EntryFilter) ([]En
 		out = append(out, *e)
 	}
 	return out, total, rows.Err()
+}
+
+// EntryIDs are the ids of the person's entries that match f (Limit and
+// Offset aside), in id order.
+func (s *Store) EntryIDs(ctx context.Context, uid int64, f EntryFilter) ([]int64, error) {
+	w, args := entryWhere(uid, f)
+	return queryIDs(ctx, s.DB, `SELECT e.id`+entryFrom+w+` ORDER BY e.id`, args...)
 }
 
 // GetEntry returns one of the person's entries.

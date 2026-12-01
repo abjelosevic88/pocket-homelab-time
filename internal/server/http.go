@@ -116,6 +116,8 @@ func (s *Server) Router() http.Handler {
 			r.Get("/backup", s.handleBackup)
 			r.Get("/export.json", s.handleExportJSON)
 			r.Get("/export.csv", s.handleExportCSV)
+			// only what changed in the export since a cursor (changes.go)
+			r.Get(strings.TrimPrefix(core.ChangesPath, "/api/v1"), changeFeed.Handler(s.store.DB, s.changeReader()))
 			r.Post("/import", s.handleImportJSON)
 			r.Post("/import/csv", s.handleImportCSV)
 			r.Get(strings.TrimPrefix(core.PortablePath, "/api/v1"), portable.Handler())

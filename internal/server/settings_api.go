@@ -389,13 +389,38 @@ type exportDoc struct {
 	Entries  []store.Entry   `json:"entries"`
 }
 
+// newExportDoc is the export's top level, without its lists.
+func newExportDoc() exportDoc {
+	return exportDoc{App: "pocket-time", Version: Version, Exported: store.Now()}
+}
+
+// What the export carries of a person: every project (archived ones too)
+// and the time tracked here (not time collected from other apps). The export,
+// the change feed's records (feedLoad) and its full listing (feedIDs) all
+// read through these, so they cannot drift apart. ids, when given, narrows to
+// those records.
+const exportArchivedProjects = true
+
+func exportEntryFilter(ids []int64) store.EntryFilter {
+	no := false
+	return store.EntryFilter{Collected: &no, Asc: true, IDs: ids}
+}
+
+func (s *Server) exportProjects(ctx context.Context, uid int64, ids []int64) ([]store.Project, error) {
+	return s.store.ListProjects(ctx, uid, exportArchivedProjects, ids...)
+}
+
+func (s *Server) exportEntries(ctx context.Context, uid int64, ids []int64) ([]store.Entry, error) {
+	list, _, err := s.store.ListEntries(ctx, uid, exportEntryFilter(ids))
+	return list, err
+}
+
 func (s *Server) handleExportJSON(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	uid := actorID(ctx)
-	no := false
-	doc := exportDoc{App: "pocket-time", Version: Version, Exported: store.Now()}
-	doc.Projects, _ = s.store.ListProjects(ctx, uid, true)
-	doc.Entries, _, _ = s.store.ListEntries(ctx, uid, store.EntryFilter{Collected: &no, Asc: true})
+	doc := newExportDoc()
+	doc.Projects, _ = s.exportProjects(ctx, uid, nil)
+	doc.Entries, _ = s.exportEntries(ctx, uid, nil)
 	w.Header().Set("Content-Disposition", `attachment; filename="pocket-time-export.json"`)
 	writeJSON(w, http.StatusOK, doc)
 }
